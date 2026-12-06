@@ -35,6 +35,9 @@ name: Daily Supabase Backup
 on:
   schedule:
     - cron: '0 20 * * *'   # 8:00 PM UTC = 1:30 AM IST
+    # Second try (D-156, 2026-12-06: the 1:30 AM run started 5 hours late and failed). Does nothing when a good
+    # backup was already recorded in the last 20 hours (table backup_status, SQL 20261206120000).
+    - cron: '0 0 * * *'    # 12:00 AM UTC = 5:30 AM IST
   workflow_dispatch:         # manual trigger for testing
 
 concurrency:
@@ -42,7 +45,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The 5:30 AM run only backs up when the night's backup did not succeed.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.last.outputs.skip }}
+    steps:
+      - name: Already backed up in the last 20 hours?
+        id: last
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          skip=false
+          if [ "$EVENT_SCHEDULE" = "0 0 * * *" ]; then
+            last=$(curl -sS -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" \
+              "$SUPABASE_URL/rest/v1/backup_status?select=last_success_at&id=eq.1" \
+              | python3 -c "import sys,json,datetime as d
+          try:
+              rows=json.load(sys.stdin); t=rows[0]['last_success_at'] if isinstance(rows,list) and rows else None
+              print('yes' if t and d.datetime.now(d.timezone.utc)-d.datetime.fromisoformat(t.replace('Z','+00:00'))<d.timedelta(hours=20) else 'no')
+          except Exception: print('no')" || echo no)
+            if [ "$last" = "yes" ]; then skip=true; fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "Skip this run: $skip"
+
   backup:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -118,6 +151,21 @@ jobs:
           echo "Backup complete ✅"
           cat "$FOLDER/summary.csv"
 
+      # The admin's dashboard warns when this time is more than 30 hours old (D-156). Before SQL 20261206120000
+      # is run the table is missing: the backup still counts as good.
+      - name: Record the good backup in the CRM
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          curl -sS -X POST "$SUPABASE_URL/rest/v1/backup_status" \
+            -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" \
+            -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" \
+            -d "{\"id\": 1, \"last_success_at\": \"$now\", \"last_run_url\": \"$RUN_URL\", \"updated_at\": \"$now\"}" \
+            || echo "::warning::Could not record the backup time in the CRM"
+
       - name: Alert on failure
         if: failure()
         env:
@@ -136,6 +184,8 @@ jobs:
   # cloud storage (e.g. Cloudflare R2 or Backblaze B2). It does nothing until
   # the storage secrets are added.
   storage-files:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
