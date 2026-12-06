@@ -6,7 +6,7 @@ Why this exists: the old workflow asked for each table in ONE request. The API
 returns at most 1,000 rows per request, so every backup silently held only the
 first 1,000 customers and 1,000 activity-log entries. This script pages through
 every table, checks the row count against the server's own total, and exits
-with an error if anything is short or fails - so a broken backup turns the
+with an error if anything is short or fails (rows added while it runs are only a warning) - so a broken backup turns the
 workflow red instead of committing a partial file.
 
 Read-only: it only sends GET requests.
@@ -111,38 +111,89 @@ def total_from_content_range(headers):
     return None
 
 
-def export_table(base_url, key, table, order_by='id.asc'):
-    """Returns (rows, server_total). Raises on any failure. order_by keeps pages stable
-    (the primary key when known)."""
+def count_rows(base_url, key, table):
+    """The server's row count right now (one tiny request), or None."""
+    url = f'{base_url}/rest/v1/{table}?{urllib.parse.urlencode({"select": "*", "limit": 1})}'
+    status, headers, _ = request(url, key, {'Prefer': 'count=exact'})
+    return total_from_content_range(headers) if status in (200, 206) else None
+
+
+def _row_key(row, key_column):
+    return row.get(key_column) if key_column else json.dumps(row, sort_keys=True, ensure_ascii=False)
+
+
+def export_table(base_url, key, table, order_by='id.asc', key_column='id'):
+    """Returns (rows, total_at_start, total_at_end). Raises on any failure.
+
+    2026-12-06: the 6 Dec backup failed with "activity_log: exported 74069 rows but the server reports 74067":
+    staff wrote 2 activity lines during the ~3 minutes of paging, and "skip N rows" paging over random UUIDs can
+    push an already-saved row onto the next page (a duplicate). Now, with a single key column, each page asks for
+    the rows after the last key saved ("key > last"), so a row written meanwhile can never shift the pages; rows
+    are also de-duplicated by key. Tables without a single key column page by offset as before.
+    """
     rows = []
-    server_total = None
+    seen = set()
+    total_at_start = None
     offset = 0
+    last = None
+    keyset = bool(key_column)
     while True:
         params = {'select': '*'}
         if order_by:
-            params['order'] = order_by
+            params['order'] = f'{key_column}.asc' if keyset else order_by
+        if keyset and last is not None:
+            params[key_column] = f'gt.{last}'
         url = f'{base_url}/rest/v1/{table}?{urllib.parse.urlencode(params)}'
+        start = 0 if keyset else offset
         status, headers, body = request(url, key, {
             'Range-Unit': 'items',
-            'Range': f'{offset}-{offset + PAGE_SIZE - 1}',
+            'Range': f'{start}-{start + PAGE_SIZE - 1}',
             'Prefer': 'count=exact',
         })
-        if status == 400 and order_by and offset == 0:
-            # Table has no "id" column - page without an explicit order.
-            order_by = None
+        if status == 400 and order_by and last is None and offset == 0:
+            # No such key column: page by offset, without an explicit order.
+            if keyset:
+                keyset, key_column = False, None
+            else:
+                order_by = None
             continue
         if status not in (200, 206):
             raise RuntimeError(f'{table}: HTTP {status}: {body[:300]!r}')
         page = json.loads(body)
         if not isinstance(page, list):
             raise RuntimeError(f'{table}: unexpected response: {str(page)[:300]}')
-        if server_total is None:
-            server_total = total_from_content_range(headers)
-        rows.extend(page)
+        if total_at_start is None:
+            total_at_start = total_from_content_range(headers)
+        for row in page:
+            mark = _row_key(row, key_column)
+            if mark in seen:
+                continue
+            seen.add(mark)
+            rows.append(row)
         if len(page) < PAGE_SIZE:
             break
-        offset += PAGE_SIZE
-    return rows, server_total
+        if keyset:
+            last = page[-1].get(key_column)
+            if last is None:
+                raise RuntimeError(f'{table}: a row has no {key_column}; cannot page by it')
+        else:
+            offset += PAGE_SIZE
+    total_at_end = count_rows(base_url, key, table) if total_at_start is not None and total_at_start >= PAGE_SIZE else total_at_start
+    return rows, total_at_start, total_at_end
+
+
+def check_count(table, saved, total_at_start, total_at_end):
+    """(failure or None, warning or None). Fails only when rows are MISSING: fewer rows saved than the server
+    had at both the start and the end of this table's export. Rows added or removed while it ran are a warning."""
+    totals = [t for t in (total_at_start, total_at_end) if t is not None]
+    if not totals:
+        return None, None
+    if saved < min(totals):
+        return f'{table}: exported {saved} rows but the server had at least {min(totals)}', None
+    if saved != total_at_start or (total_at_end is not None and saved != total_at_end):
+        return None, (f'{table}: the table changed while it was being saved (server {total_at_start} at the start, '
+                      f'{total_at_end} at the end, {saved} saved)')
+    return None, None
 
 
 MAX_PART_BYTES = 500 * 1024   # GitHub renders CSV as a table only up to 512 KB
@@ -237,8 +288,9 @@ def main():
         optional = table not in REQUIRED_TABLES
         pk = discovered.get(table) or []
         order_by = ','.join(f'{col}.asc' for col in pk) if pk else 'id.asc'
+        key_column = pk[0] if len(pk) == 1 else (None if pk else 'id')
         try:
-            rows, server_total = export_table(base_url, key, table, order_by)
+            rows, server_total, total_at_end = export_table(base_url, key, table, order_by, key_column)
         except RuntimeError as err:
             if optional and ('404' in str(err) or 'PGRST205' in str(err)):
                 note = f'{table}: table does not exist yet - skipped'
@@ -249,13 +301,16 @@ def main():
             print(f'::error::{err}')
             continue
 
-        if server_total is not None and len(rows) != server_total:
-            message = f'{table}: exported {len(rows)} rows but the server reports {server_total}'
-            failures.append(message)
-            print(f'::error::{message}')
+        failure, changed = check_count(table, len(rows), server_total, total_at_end)
+        if failure:
+            failures.append(failure)
+            print(f'::error::{failure}')
+        if changed:
+            manifest['warnings'].append(changed)
+            print(f'::warning::{changed}')
 
         files = write_csv_parts(out_dir, table, rows)
-        manifest['tables'][table] = {'rows': len(rows), 'server_total': server_total, 'files': files}
+        manifest['tables'][table] = {'rows': len(rows), 'server_total': server_total, 'files': files, 'ok': not failure}
         print(f'{table}: {len(rows)} rows (server total {server_total}) in {len(files)} file(s)')
 
     if not skip_auth:
@@ -278,7 +333,7 @@ def main():
         for table, info in manifest['tables'].items():
             total = info['server_total']
             writer.writerow([table, info['rows'], '' if total is None else total,
-                             'yes' if total is None or total == info['rows'] else 'NO',
+                             'yes' if info.get('ok', total is None or total == info['rows']) else 'NO',
                              ' '.join(info['files'])])
         if 'auth_users' in manifest:
             writer.writerow(['auth_users', manifest['auth_users'], '', 'yes', ' '.join(manifest['auth_files'])])
