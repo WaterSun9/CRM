@@ -1,107 +1,26 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <meta http-equiv="Pragma" content="no-cache" />
-    <meta http-equiv="Expires" content="0" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7' fill='%23f7a01d'/%3E%3Cg stroke='%23f7a01d' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M16 2v3.5M16 26.5V30M2 16h3.5M26.5 16h3.5'/%3E%3Cpath d='M6.1 6.1l2.5 2.5M23.4 23.4l2.5 2.5M6.1 25.9l2.5-2.5M23.4 8.6l2.5-2.5'/%3E%3C/g%3E%3C/svg%3E" />
-    <title>Watersun CRM</title>
-    <!-- Add to home screen (2026-11-26): the technicians use the site on their phones like an app. -->
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="./icon-192-v2.png" />
-    <meta name="theme-color" content="#f7a01d" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="description"
-        content="CRM &amp; Project Management for Watersun Solar Energy - Track customers through the solar installation pipeline" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600;700;800&family=Nunito+Sans:ital,opsz,wght@0,6..12,200..1000;1,6..12,200..1000&display=swap"
-        rel="stylesheet">
-    <script>
-        // http -> https on the live address. Phones refuse location (Start trip /
-        // Reached site) and the SMS code check on plain http, and logins would go
-        // unencrypted. Backup for GitHub Pages "Enforce HTTPS"; local and LAN
-        // testing (localhost, 192.168.x.x) is not touched.
-        if (location.protocol === 'http:' && location.hostname === 'crm.watersunsolar.com') {
-            location.replace('https://' + location.host + location.pathname + location.search + location.hash);
-        }
-    </script>
-    <script>
-        // Stale-index.html rescue.
-        //
-        // GitHub Pages serves index.html with `cache-control: max-age=600`, and
-        // a deploy DELETES the previous hashed bundle. So for up to 10 minutes a
-        // browser can hold an index.html pointing at a bundle that now 404s -
-        // the app renders nothing, and no JS runs, so the in-app update banner
-        // cannot help. This catches that one case and reloads once.
-        //
-        // sessionStorage guards against a reload loop: if the second attempt
-        // also fails the problem is not staleness, and we stop.
-        (function () {
-            window.addEventListener('error', function (e) {
-                var el = e && e.target;
-                if (!el || el.tagName !== 'SCRIPT' || !el.src) return;
-                try {
-                    if (sessionStorage.getItem('ws_stale_reload')) return;
-                    sessionStorage.setItem('ws_stale_reload', '1');
-                } catch (_) { return; }   // private mode: do nothing rather than loop
-                location.reload();
-            }, true);
-
-            // The app loaded, so clear the flag for next time.
-            window.addEventListener('load', function () {
-                try { sessionStorage.removeItem('ws_stale_reload'); } catch (_) { /* ignore */ }
-            });
-        })();
-    </script>
-  <script type="module" crossorigin src="./assets/main-B33QI3_V.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/chunk-QTnfLwEv.js">
-  <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-Dezn_h7o.js">
-  <link rel="modulepreload" crossorigin href="./assets/preload-helper-kNaey6uv.js">
-  <link rel="modulepreload" crossorigin href="./assets/tslib.es6-CHdXbnTP.js">
-  <link rel="modulepreload" crossorigin href="./assets/createLucideIcon-JaYO4HUe.js">
-  <link rel="modulepreload" crossorigin href="./assets/triangle-alert-Cg_wNmFS.js">
-  <link rel="modulepreload" crossorigin href="./assets/constants-YV7QYA4Q.js">
-  <link rel="modulepreload" crossorigin href="./assets/calendar-DyNiugBu.js">
-  <link rel="modulepreload" crossorigin href="./assets/check-BnVV4u1U.js">
-  <link rel="modulepreload" crossorigin href="./assets/x-C4ypcXVY.js">
-  <link rel="modulepreload" crossorigin href="./assets/jsx-runtime-CbbgLEbv.js">
-  <link rel="modulepreload" crossorigin href="./assets/GlobalPopup-D2arW2c-.js">
-  <link rel="modulepreload" crossorigin href="./assets/download-B-4XVdaq.js">
-  <link rel="modulepreload" crossorigin href="./assets/eye-DJiFqqcQ.js">
-  <link rel="modulepreload" crossorigin href="./assets/message-square-C369X_fH.js">
-  <link rel="modulepreload" crossorigin href="./assets/paperclip-BuUqqp-R.js">
-  <link rel="modulepreload" crossorigin href="./assets/pen-line-Cm2cg4lA.js">
-  <link rel="modulepreload" crossorigin href="./assets/trash-2-qjgNCSrI.js">
-  <link rel="modulepreload" crossorigin href="./assets/warranty-hDU6a2LX.js">
-  <link rel="modulepreload" crossorigin href="./assets/utils-C1HI50yf.js">
-  <link rel="modulepreload" crossorigin href="./assets/photoShrink-Bo75akbn.js">
-  <link rel="modulepreload" crossorigin href="./assets/shared-D33ecQDi.js">
-  <link rel="modulepreload" crossorigin href="./assets/loader-circle-DfyeDgA7.js">
-  <link rel="modulepreload" crossorigin href="./assets/plus-gFIUogyd.js">
-  <link rel="modulepreload" crossorigin href="./assets/user-D01sY0XQ.js">
-  <link rel="modulepreload" crossorigin href="./assets/react-dom-CQx5nDis.js">
-  <link rel="modulepreload" crossorigin href="./assets/serviceLabels-DXADQRKS.js">
-  <link rel="stylesheet" crossorigin href="./assets/main-BcfDfS4A.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>Watersun CRM</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f5f7fa;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1f2937}
+  .card{max-width:420px;margin:24px;padding:32px 28px;background:#fff;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.08);text-align:center}
+  img{height:56px;margin-bottom:20px}
+  h1{font-size:22px;margin:0 0 12px}
+  p{font-size:16px;line-height:1.5;margin:0 0 8px;color:#4b5563}
+  button{margin-top:20px;padding:12px 24px;font-size:16px;border:0;border-radius:10px;background:#0b5cad;color:#fff}
+</style>
 </head>
-
 <body>
-    <div id="root"></div>
-    <script>
-        // Offline page only (public/sw.js caches nothing of the app, so updates still arrive at once).
-        // Also what lets Chrome offer "Install app / Add to home screen". Skipped on local development hosts.
-        if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1|192\.168\.)/.test(location.hostname)) {
-            window.addEventListener('load', function () {
-                navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(function () { /* optional */ });
-            });
-        }
-        // Chrome's install offer, kept for the app's "Add to home screen" button (InstallApp in the technician home).
-        window.addEventListener('beforeinstallprompt', function (event) { event.preventDefault(); window.__installPrompt = event; window.dispatchEvent(new Event('installready')); });
-    </script>
+  <div class="card">
+    <img src="Watersun%20Blue%20Logo%20PNG.png" alt="Watersun">
+    <h1>The CRM is being upgraded</h1>
+    <p>Please try again in about an hour.</p>
+    <p>CRM અપડેટ થઈ રહ્યું છે. એક કલાક પછી ફરી ખોલો.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
 </body>
-
 </html>
